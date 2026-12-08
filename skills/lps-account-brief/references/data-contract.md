@@ -120,3 +120,58 @@ real addresses to show.
   `crmUrl`, `tags`, `tagSrc`, `raw` (0 to 100 per signal: percentile within the
   list; the Sumble score as is), `rawSrc` (the metric's sumble.com URL and count),
   `fin`
+
+## Internal sources
+
+Internal items use the same `src` object with a `kind` instead of `p`:
+
+```json
+{"kind": "granola", "url": "https://notes.granola.ai/d/...", "detail": "Granola notes", "date": "Nov 24, 2026"}
+```
+
+`kind` is one of `gong`, `granola`, `fireflies`, `chorus`, `otter`, `gmail`, `outlook`,
+`salesforce`, `hubspot`, `slack`, `notes`. The page underlines these in amber, labels
+the popup "Internal source", and links to the record in that app.
+
+## CRM rows: `crm.json`
+
+One row per list account found in the runner's CRM:
+
+```json
+[{"name": "Acme Corp", "domain": "acme.com", "owner": "Jordan Rivera",
+  "stage": "S2 (1 open opportunity)", "openPipeline": 60000, "lastTouch": "2026-11-03",
+  "closedLost": false, "url": "https://yourorg.my.salesforce.com/lightning/r/Account/.../view",
+  "kind": "salesforce"}]
+```
+
+Rows match accounts by `id`, `slug`, `domain` or exact `name`. Each match sets the
+account owner, links the CRM record and adds the tags "Open opportunity", "Closed lost
+before" or "Talked in last 90 days".
+
+## Internal history: `internal/{slug}.json`
+
+```json
+{
+  "slug": "acme",
+  "internal": {
+    "summary": "2 or 3 sentences: owner, last touch, what's open, what was lost.",
+    "status": {"owner": "", "stage": "", "openPipeline": 60000, "lastTouch": "2026-11-03"},
+    "opportunities": [{"name": "", "stage": "", "amount": 60000, "closeDate": "2026-12-31",
+                       "owner": "", "src": {"kind": "salesforce", "url": ""}}],
+    "calls": [{"type": "call | meeting", "date": "2026-11-24", "title": "", "who": "",
+               "takeaways": ["paraphrased point"], "src": {"kind": "gong", "url": ""}}],
+    "emails": [{"date": "2026-11-20", "title": "subject", "who": "from and to",
+                "src": {"kind": "gmail", "url": ""}}],
+    "notes": [{"type": "note | task", "date": "", "title": "", "who": "",
+               "src": {"kind": "salesforce", "url": ""}}],
+    "contacts": [{"name": "", "title": "", "lastTouch": "", "src": {"kind": "gmail", "url": ""}}]
+  }
+}
+```
+
+`type: "call"` is a conversation with the account; `type: "meeting"` is an internal
+meeting about it, which doesn't count toward "Talked in last 90 days". `build` warns on
+any internal item without `src.url`.
+
+For inbound, a person in `inbound.json` may carry `history`: a list of
+`{date, title, src}` for their own calls and threads.

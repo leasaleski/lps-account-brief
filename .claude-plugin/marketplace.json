@@ -7,7 +7,7 @@
     {
       "name": "lps-account-brief",
       "source": "./skills/lps-account-brief",
-      "description": "Build a Sumble account brief for your own company: score your Sumble account list against your ICP, deep-dive the top 10 accounts, list upcoming events, and enrich inbound emails. Every fact links back to sumble.com. Use for build my LPS account brief, score my list and deep dive the top 10, or refresh my brief."
+      "description": "Build a Sumble account brief for your own company: score your Sumble account list against your ICP, deep-dive the top 10 accounts with your own CRM, email and call history, list upcoming events, and enrich inbound emails. Every fact links back to its source. Use for build my LPS account brief, score my list and deep dive the top 10, or refresh my brief."
     }
   ]
 }

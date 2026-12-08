@@ -249,6 +249,16 @@ td.r,th.r{text-align:right}
 .icpbox{background:var(--white);border:1px solid var(--s100);border-radius:6px;padding:12px;display:flex;flex-direction:column;gap:8px}
 .icpbox a{color:var(--g700);font-weight:500;text-decoration:none}
 .icpg{display:flex;flex-direction:column;gap:2px}
+.src.int{border-bottom-style:dashed;border-bottom-color:var(--amber)}
+.src.int:hover,.src.int:focus-visible{background:var(--amber-bg)}
+.chip.int{border-color:var(--amber-bg);background:var(--amber-bg);color:var(--amber)}
+.stand{border-color:var(--g200)}
+.hist{list-style:none;margin:0;padding:0}
+.hist>li{display:grid;grid-template-columns:96px minmax(0,1fr);gap:12px;padding:10px 16px;border-bottom:1px solid var(--s100)}
+.hist>li:last-child{border-bottom:0}
+.hist .d{color:var(--s500);font-size:12.5px;font-variant-numeric:tabular-nums}
+.hist ul{margin:4px 0 0;padding-left:18px;font-size:13px;color:var(--s700)}
+.htype{display:inline-block;font-size:11.5px;line-height:18px;padding:0 6px;border-radius:4px;background:var(--s100);color:var(--s600);margin-right:4px}
 </style>
 
 <header class="top">
@@ -260,6 +270,7 @@ td.r,th.r{text-align:right}
     <div class="meta">
       <span class="chip" id="preparedFor"></span>
       <span class="chip ex" id="exampleChip" hidden>Example data</span>
+      <span class="chip int" id="internalChip" hidden title="This page quotes your CRM, email and call notes. Share it only inside your company.">Includes internal notes</span>
     </div>
   </div>
 </header>
@@ -401,6 +412,7 @@ const fmt=n=>n.toLocaleString("en-US");
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 
 /* ---------- source tracing: every shown fact links back to sumble.com ---------- */
+const KIND={gong:["Gong call","Gong"],granola:["Granola notes","Granola"],fireflies:["Fireflies call","Fireflies"],chorus:["Chorus call","Chorus"],otter:["Otter notes","Otter"],gmail:["Gmail thread","Gmail"],outlook:["Outlook email","Outlook"],salesforce:["Salesforce","Salesforce"],hubspot:["HubSpot","HubSpot"],slack:["Slack","Slack"],notes:["Your notes",""]};
 const PAGE_LABEL={overview:"Organization overview",techs:"Technologies",jobs:"Jobs",job:"Job post",people:"People",person:"Person profile",teams:"Teams",team:"Team",signals:"Signals",event:"Event",trends:"Trends"};
 function srcUrl(acc,s){
   if(s.url)return s.url;
@@ -424,13 +436,19 @@ function T(html,acc,s){
   if(!s)return html;
   const k=(acc?acc.slug:"")+"|"+JSON.stringify(s);
   let i=SRCK.get(k);if(i===undefined){i=SRC.length;SRC.push({acc,s});SRCK.set(k,i)}
-  return `<span class="src" tabindex="0" data-s="${i}">${html}</span>`;
+  return `<span class="src${s.kind?" int":""}" tabindex="0" data-s="${i}">${html}</span>`;
 }
 const tip=document.createElement("div");tip.className="srctip";tip.hidden=true;tip.setAttribute("role","tooltip");document.body.appendChild(tip);
 let tipEl=null,tipPinned=false,tipHide=null;
 function showTip(el){
-  clearTimeout(tipHide);const {acc,s}=SRC[+el.dataset.s];const url=srcUrl(acc,s);
-  tip.innerHTML=`<div class="srctip-h">Source: Sumble ${esc(PAGE_LABEL[s.p]||"")}</div>
+  clearTimeout(tipHide);const {acc,s}=SRC[+el.dataset.s];const url=s.kind?(s.url||""):srcUrl(acc,s);
+  const kd=s.kind?(KIND[s.kind]||[s.kind,s.kind]):null;
+  if(kd){tip.innerHTML=`<div class="srctip-h">Internal source: ${esc(kd[0])}</div>
+    ${acc?`<div class="small muted">${esc(acc.name)}</div>`:""}
+    ${s.detail?`<p>${esc(s.detail)}</p>`:""}${s.date?`<p class="small muted">${esc(s.date)}</p>`:""}
+    ${s.url?`<a href="${esc(s.url)}" target="_blank" rel="noopener">Open${kd[1]?" in "+esc(kd[1]):""} ↗</a>`:""}
+    <p class="small muted">Only people with access to ${esc(kd[1]||"this source")} can open it.</p>`;}
+  else tip.innerHTML=`<div class="srctip-h">Source: Sumble ${esc(PAGE_LABEL[s.p]||"")}</div>
     ${acc?`<div class="small muted">${esc(acc.name)}</div>`:""}
     ${s.detail?`<p>${esc(s.detail)}</p>`:""}${s.date?`<p class="small muted">${esc(s.date)}</p>`:""}
     <a href="${esc(url)}" target="_blank" rel="noopener">Open on sumble.com ↗</a>
@@ -452,7 +470,7 @@ document.addEventListener("click",e=>{
 },true);
 document.addEventListener("focusin",e=>{const el=e.target.closest(".src");if(el)showTip(el)});
 document.addEventListener("focusout",e=>{if(e.target.closest(".src")&&!tipPinned){tipHide=setTimeout(hideTip,220)}});
-document.addEventListener("keydown",e=>{if(e.key==="Escape")hideTip();if(e.key==="Enter"&&e.target.classList.contains("src")){const u=srcUrl(SRC[+e.target.dataset.s].acc,SRC[+e.target.dataset.s].s);window.open(u,"_blank","noopener")}});
+document.addEventListener("keydown",e=>{if(e.key==="Escape")hideTip();if(e.key==="Enter"&&e.target.classList.contains("src")){const o=SRC[+e.target.dataset.s],u=o.s.kind?o.s.url:srcUrl(o.acc,o.s);if(u)window.open(u,"_blank","noopener")}});
 window.addEventListener("scroll",()=>{if(!tip.hidden)hideTip()},{passive:true,capture:true});
 const money=n=>n>=1e9?"$"+(n/1e9).toFixed(1).replace(/\.0$/,"")+"B":n>=1e6?"$"+Math.round(n/1e6)+"M":"$"+fmt(n);
 
@@ -504,6 +522,7 @@ window.addEventListener("hashchange",()=>go(location.hash.slice(1)||"home"));
 function renderTabs(){
   $("#tabbar").innerHTML=VIEWS.map(v=>`<button class="tab" role="tab" aria-selected="${v.id===current}" data-go="${v.id}">${v.label}</button>`).join("");
 }
+document.addEventListener("click",e=>{const h=e.target.closest("[data-sub-go]");if(h){ddSub=h.dataset.subGo;drawDD();return}});
 document.addEventListener("click",e=>{const g=e.target.closest("[data-go]");if(g){e.preventDefault();go(g.dataset.go)}});
 
 function render(){
@@ -687,7 +706,7 @@ function drawDD(){
   $("#ddlist").querySelectorAll("[data-acc]").forEach(b=>b.onclick=()=>{ddSel=b.dataset.acc;drawDD();if(innerWidth<900)$("#ddbody").scrollIntoView({behavior:"smooth"})});
   const x=top.find(t=>t.a.name===ddSel);const a=x.a,d={whyAnything:[],whyNow:[],whyUs:[],initiatives:[],timeline:[],tech:[],doors:[],contacts:[],...a.deep},f=d.fin||{};
   const ov=s=>({p:"overview",detail:s});
-  const subs=[["overview","Overview"],["financials","Financials"],["doors","Doors & teams"],["org","Org chart"],["contacts","Contacts & outreach"]];
+  const subs=[["overview","Overview"],["history","Our history"],["financials","Financials"],["doors","Doors & teams"],["org","Org chart"],["contacts","Contacts & outreach"]];
   $("#ddbody").innerHTML=`
     <div class="ddhead"><h2>${T(esc(a.name),a,ov("Organization profile"))}</h2><span class="tier ${x.tier}">Tier ${x.tier}</span><span class="chip num">Score ${x.score.toFixed(1)} · rank ${x.rank}</span></div>
     <div class="facts"><span>${T(`<b>${esc(a.industry)}</b>`,a,ov("Industry"))}</span><span>${T(`<b class="num">${fmt(a.employees)}</b> employees`,a,ov("Employee count"))}</span>${a.hq?`<span>HQ ${T(`<b>${esc(a.hq)}</b>`,a,ov("Headquarters location"))}</span>`:""}${a.owner?`<span>Owner <b>${esc(a.owner)}</b></span>`:""}<span class="muted">${esc(a.domain)}</span></div>
@@ -696,8 +715,10 @@ function drawDD(){
   $("#ddbody").querySelectorAll("[data-sub]").forEach(b=>b.onclick=()=>{ddSub=b.dataset.sub;drawDD()});
   const S=$("#ddsub");
   const li=it=>`<li>${T(esc(it.t),a,it.src)}</li>`;
+  const IN=a.internal||null;
   if(ddSub==="overview"){
     S.innerHTML=`<div style="display:flex;flex-direction:column;gap:16px">
+      ${IN&&IN.summary?`<div class="block stand"><h3>Where we stand</h3><p>${esc(IN.summary)}</p><p class="small"><button class="linkish" data-sub-go="history">See our history with ${esc(a.name)}</button></p></div>`:""}
       <div class="why3">
         <div class="block"><h3>Why anything</h3><p class="muted small">What breaks if they change nothing.</p><ul>${d.whyAnything.map(li).join("")}</ul></div>
         <div class="block"><h3>Why now</h3><p class="muted small">What changed in the last 6 months.</p><ul>${d.whyNow.map(li).join("")}</ul></div>
@@ -715,6 +736,8 @@ function drawDD(){
         <div class="block"><h3>In their stack</h3><div>${d.tech.map(t=>{const n=typeof t==="string"?t:t.name;return T(`<span class="tag">${esc(n)}</span>`,a,typeof t==="string"?{p:"techs",detail:`${n} mentioned in job posts`}:{p:"techs",detail:`${n} mentioned in job posts`,...t.src})}).join("")}</div>
           <h3 style="margin-top:8px">Score breakdown</h3><table><tbody>${scoreAcc(a).parts.map(p=>`<tr><td style="padding:5px 0">${esc(p.label)}</td><td class="r num" style="padding:5px 0">${T(String(p.raw),a,rawSrc(a,p))}</td></tr>`).join("")}</tbody></table></div>
       </div></div>`;
+  }else if(ddSub==="history"){
+    S.innerHTML=historyHTML(a,IN);
   }else if(ddSub==="financials"){
     const g=f.growth12;const fs=k=>(f.src&&f.src[k])||null;
     const rows=[
@@ -766,6 +789,28 @@ function drawDD(){
       </tbody></table></div></div>`;
   }
 }
+const TYPE_LABEL={call:"Call",meeting:"Internal meeting",email:"Email",note:"CRM note",task:"CRM activity"};
+function historyHTML(a,IN){
+  const checked=(BRIEF.internalSources||[]).join(", ");
+  if(!IN)return `<p class="note">No internal history found for ${esc(a.name)}${checked?` in ${esc(checked)}`:""}.</p>`;
+  const st=IN.status||{};
+  const facts=[["Account owner",st.owner],["Stage",st.stage],["Open pipeline",st.openPipeline!=null?money(st.openPipeline):null],["Last touch",st.lastTouch?fmtD(st.lastTouch):null]].filter(x=>x[1]);
+  const items=[...(IN.calls||[]).map(x=>({...x,type:x.type||"call"})),...(IN.emails||[]).map(x=>({...x,type:"email"})),...(IN.notes||[]).map(x=>({...x,type:x.type||"note"}))]
+    .sort((x,y)=>(y.date||"").localeCompare(x.date||""));
+  return `<div style="display:flex;flex-direction:column;gap:16px">
+    ${IN.summary?`<div class="block stand"><h3>Where we stand</h3><p>${esc(IN.summary)}</p></div>`:""}
+    ${facts.length?`<dl class="fin">${facts.map(([l,v])=>`<div class="fin-i"><dt>${l}</dt><dd>${T(esc(String(v)),a,st.src||null)}</dd></div>`).join("")}</dl>`:""}
+    ${(IN.opportunities||[]).length?`<div class="panel"><div class="panel-h"><h3>Opportunities</h3></div><div class="tscroll"><table><thead><tr><th>Opportunity</th><th>Stage</th><th class="r">Amount</th><th>Close date</th><th>Owner</th></tr></thead><tbody>
+      ${IN.opportunities.map(o=>`<tr><td>${T(`<b style="font-weight:500">${esc(o.name)}</b>`,a,o.src)}</td><td><span class="stage ${/lost/i.test(o.stage||"")?"":/won/i.test(o.stage||"")?"in-flight":"pilot"}">${esc(o.stage||"")}</span></td><td class="r num">${o.amount!=null?money(o.amount):"—"}</td><td class="num">${o.closeDate?fmtD(o.closeDate):"—"}</td><td class="small">${esc(o.owner||"")}</td></tr>`).join("")}
+    </tbody></table></div></div>`:""}
+    <div class="panel"><div class="panel-h"><h3>Conversations and notes</h3><span class="muted small">${items.length} found${checked?` in ${esc(checked)}`:""}</span></div>
+      ${items.length?`<ul class="hist">${items.map(it=>`<li><span class="d">${it.date?fmtD(it.date):"Undated"}</span><div style="min-width:0"><span class="htype">${TYPE_LABEL[it.type]||esc(it.type)}</span> ${T(`<b style="font-weight:500">${esc(it.title||"")}</b>`,a,it.src)}${it.who?`<div class="muted small">${esc(it.who)}</div>`:""}${(it.takeaways||[]).length?`<ul>${it.takeaways.map(t=>`<li>${esc(t)}</li>`).join("")}</ul>`:""}</div></li>`).join("")}</ul>`:'<p class="panel-b muted">Nothing found.</p>'}
+    </div>
+    ${(IN.contacts||[]).length?`<div class="panel"><div class="panel-h"><h3>People we've talked to</h3></div><div class="tscroll"><table><thead><tr><th>Name</th><th>Title</th><th>Last touch</th></tr></thead><tbody>
+      ${IN.contacts.map(c=>`<tr><td>${T(`<b style="font-weight:500">${esc(c.name)}</b>`,a,c.src)}</td><td class="small">${esc(c.title||"")}</td><td class="num small">${c.lastTouch?fmtD(c.lastTouch):"—"}</td></tr>`).join("")}
+    </tbody></table></div></div>`:""}
+  </div>`;
+}
 function hcChart(a,h){
   const W_=480,H=170,pl=44,pb=24,pt=10;const mn=Math.min(...h),mx=Math.max(...h);const pad=(mx-mn)*.25||mx*.02;const lo=mn-pad,hi=mx+pad;
   const x=i=>pl+i*(W_-pl-12)/(h.length-1),y=v=>pt+(H-pt-pb)*(1-(v-lo)/(hi-lo));
@@ -813,7 +858,7 @@ function renderInbound(app){
   app.querySelectorAll("[data-ex]").forEach(b=>b.onclick=()=>{ibEmail=b.dataset.ex;$("#ibemail").value=ibEmail;drawInbound()});
   drawInbound();
 }
-const IB_FIELDS=["Email","Name","Title","Seniority","Department","In role since","Company","Industry · size","HQ","Funding","Tech in stack","Account score","Why now","Active initiatives","Place in org","Account owner","Route to","Recommended people to reach out to"];
+const IB_FIELDS=["Email","Name","Title","Seniority","Department","In role since","Company","Industry · size","HQ","Funding","Tech in stack","Account score","Why now","Active initiatives","Place in org","Account owner","CRM status","Past conversations","Route to","Recommended people to reach out to"];
 const IB_STEPS=["Identify person","Match account","Score","Route","Next step"];
 function ibTable(vals,email){
   return `<div class="panel"><div class="panel-h"><h3>Enrichment</h3>${email?`<span class="muted small">${esc(email)}</span>`:""}</div><div class="tscroll"><table class="ba"><tbody>
@@ -864,7 +909,10 @@ function drawInbound(){
     "Why now":acc&&d.whyNow[0]?T(esc(d.whyNow[0].t),acc,d.whyNow[0].src):"—",
     "Active initiatives":acc&&d.initiatives.length?`<ul class="iblist">${d.initiatives.map(i=>`<li>${T(esc(i.name),acc,i.src)} <span class="stage ${slugify(i.stage)}">${esc(i.stage)}</span>${i.owner?`<div class="muted small">Owner ${P(acc,i.owner)} · ${esc(i.owner.title||"")}</div>`:""}</li>`).join("")}</ul>`:"—",
     "Place in org":orgHit&&orgHit.parent?`Reports to ${T(esc(orgHit.parent.name),acc,{p:"person",id:orgHit.parent.pid,detail:orgHit.parent.title})} (${esc(orgHit.parent.title)})${orgHit.node.role?` · ${esc(orgHit.node.role)}`:""}`:"—",
-    "Account owner":acc?esc(acc.owner):"Unassigned",
+    "Account owner":acc&&acc.owner?esc(acc.owner):"Unassigned",
+    "CRM status":acc&&acc.internal&&acc.internal.status&&acc.internal.status.stage?T(esc(acc.internal.status.stage),acc,acc.internal.status.src||null):(acc&&acc.internal?"No open opportunity":"—"),
+    "Past conversations":(()=>{const h=[...((person&&person.history)||[]),...(acc&&acc.internal?[...(acc.internal.calls||[]),...(acc.internal.emails||[])]:[])].sort((x,y)=>(y.date||"").localeCompare(x.date||"")).slice(0,3);
+      return h.length?`<ul class="iblist">${h.map(x=>`<li>${x.date?`<span class="muted small num">${fmtD(x.date)}</span> `:""}${T(esc(x.title||""),acc,x.src)}</li>`).join("")}</ul>`:"None found";})(),
     "Route to":`<b style="font-weight:500">${esc(route)}</b>`,
     "Recommended people to reach out to":recs.length?`<ul class="iblist">${recs.map(c=>`<li><b style="font-weight:500">${P(acc,c)}</b> · ${esc(c.title)}${c.role?` <span class="tag">${esc(c.role)}</span>`:""}<div class="muted small">${esc(c.initiative?`Owns or runs: ${c.initiative}`:c.team||"")}</div></li>`).join("")}</ul>`:'<span class="muted">Match the account first</span>',
   };
@@ -893,5 +941,6 @@ if(soloSumble){$("#custName").hidden=true;document.querySelector(".brand .x").hi
 document.title=soloSumble?"Sumble":"Sumble × "+BRIEF.customer;
 $("#preparedFor").textContent=BRIEF.preparedFor+" · "+fmtDate(BRIEF.date);
 $("#exampleChip").hidden=!BRIEF.example;
+$("#internalChip").hidden=!ACCOUNTS.some(a=>a.internal);
 go(location.hash.slice(1)||"home");
 </script>

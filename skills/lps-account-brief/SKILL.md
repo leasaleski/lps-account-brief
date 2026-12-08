@@ -1,6 +1,6 @@
 ---
 name: lps-account-brief
-description: "Build a Sumble account brief for your own company: score your Sumble account list against your ICP, deep-dive the top 10 accounts, list upcoming events, and enrich inbound emails. Every fact links back to sumble.com. Use for build my LPS account brief, score my list and deep dive the top 10, or refresh my brief."
+description: "Build a Sumble account brief for your own company: score your Sumble account list against your ICP, deep-dive the top 10 accounts with your own CRM, email and call history, list upcoming events, and enrich inbound emails. Every fact links back to its source. Use for build my LPS account brief, score my list and deep dive the top 10, or refresh my brief."
 ---
 
 # LPS account brief
@@ -17,8 +17,14 @@ company of whoever runs the skill. Four tabs:
 4. **Inbound enrichment**: paste an email, get the person, account, score, active
    initiatives, routing and recommended people to reach out to.
 
-Every number, name and claim on the page carries a sumble.com link the reader can
-hover. **No fact goes on the page without a URL from a Sumble tool response.**
+Every run also pulls the runner's **own internal history** with each account: call
+recordings (Gong, Granola, Fireflies), email (Gmail, Outlook) and CRM records and notes
+(Salesforce, HubSpot). That shows up as "Where we stand" on each deep dive, an "Our
+history" tab, CRM owner and tags in scoring, and past conversations on inbound.
+
+Every number, name and claim on the page carries a link the reader can hover: a
+sumble.com page for Sumble data, or the call, email or CRM record for internal
+history. **No fact goes on the page without a URL from a tool response.**
 
 Write to the user in plain language. Keep updates to one line each.
 
@@ -28,6 +34,8 @@ Write to the user in plain language. Keep updates to one line each.
   https://docs.sumble.com/api/mcp, then ask them to re-run the skill.
 - **Python 3** (stdlib only) to run `scripts/brief.py`.
 - **A Sumble API key** for lists over 50 accounts (see Step 4). Optional below that.
+- **The runner's own connectors** for calls, email and CRM. None is required, but
+  Step 5 checks for them on every run and asks once for anything missing.
 
 `{skill_dir}` is this folder. Work in `sumble_brief/{company-slug}/` under the
 current directory (`{work}` below). Run every script with `python3` and absolute
@@ -123,9 +131,85 @@ python3 {skill_dir}/scripts/brief.py score --profile {work}/profile.json --plan 
 
 (Fallback: pass `--list {work}/list.json` and every `enrich-N.json` after
 `--enrich`.) It prints the company name, tier cutoffs and the top 10 net-new
-accounts for Step 5. Existing customers are penalized, not removed.
+accounts for Steps 5 and 6. Existing customers are penalized, not removed.
 
-## Step 5: Deep-dive the top 10
+## Step 5: Pull your internal history (every run)
+
+Do this on every run, including refreshes. Everything here is **read-only**: never
+send, draft, edit, log or create anything in these systems.
+
+### 5a. See what's connected
+
+Look for the runner's tools by category. Search your available and deferred tools for
+these names (in Claude Code, `ToolSearch` with each keyword), and run `sf org list`
+to check for the Salesforce CLI.
+
+| Category | Look for | If it's missing, ask for |
+|---|---|---|
+| Call recordings | Gong, Granola, Fireflies, Chorus, Otter | notes or transcripts from recent calls |
+| Email | Gmail, Outlook | forwarded threads with the accounts |
+| CRM | Salesforce (MCP or `sf` CLI), HubSpot | a CSV export of accounts, opportunities and activity |
+
+Tell the user in one line what you found by name. Then ask **once** about the missing
+categories, offering both options: connect it, or paste or upload the item in the last
+column. Don't wait if they skip it. Record what you actually checked, for `--sources`
+in Step 9 (for example `"Salesforce, Gmail, Granola"`).
+
+### 5b. CRM for the whole list
+
+One pass covers every account on the list. `GetOrganizationList` returns a `crm_url`
+per account when the runner's CRM is linked to Sumble; the record id is in that URL.
+
+- **Salesforce CLI**: `sf data query -o {org} --json --query "SELECT Id, Name,
+  Website, Owner.Name, LastActivityDate, (SELECT Id, Name, StageName, Amount,
+  CloseDate, IsClosed, Owner.Name FROM Opportunities ORDER BY CloseDate DESC LIMIT 5)
+  FROM Account WHERE Id IN (...)"`. Match by `Website` when there are no ids. If every
+  command fails with a DNS error, set `SFDX_DISABLE_DNS_CHECK=true`.
+- **Salesforce MCP**: `discover` a recipe for querying accounts with their
+  opportunities, `describe` it, then `dispatch_readonly`.
+- **HubSpot**: companies by domain, with their deals and owner.
+
+Write `{work}/crm.json`: one row per matched account with `name`, `domain`, `owner`,
+`stage` (open opportunities in a few words), `openPipeline`, `lastTouch`,
+`closedLost` (true if the only deals were lost) and `url` (the account record).
+
+### 5c. History for the top accounts
+
+For each account going into the deep dives (the top 10 from Step 4), and any inbound
+email the user names, look back 12 months:
+
+- **Calls.** Gong: calls with the account, 5 most recent, using its summary and key
+  points. Granola: `search_meetings` with the account's email domain as `participant`,
+  then its name in `keywords`; read hits with `get_meetings`, and check specifics with
+  `search_transcripts`. Fireflies: search the account name. Set `type: "call"` for
+  calls with the account and `type: "meeting"` for internal meetings about it.
+- **Email.** Gmail `search_threads` with `(from:{domain} OR to:{domain})
+  newer_than:365d`, 10 threads, `THREAD_VIEW_SUMMARY`. Use the thread's `viewUrl`, or
+  `https://mail.google.com/mail/u/0/#all/{threadId}`. Outlook: the same search.
+- **CRM activity.** The account's 10 most recent tasks, events and notes, plus each
+  open opportunity's next step.
+
+Write `{work}/internal/{slug}.json` (shape in `references/data-contract.md`):
+
+- `summary`: 2 or 3 sentences on where things stand: who owns it, what happened last,
+  what's open, what's been lost before.
+- `status`, `opportunities`, `calls` (each with 1 to 3 paraphrased `takeaways`),
+  `emails` (subject and who, no body text), `notes`, and `contacts` (people already
+  talked to).
+- Every item has `src.kind` (`gong`, `granola`, `fireflies`, `gmail`, `outlook`,
+  `salesforce`, `hubspot`) and `src.url`. Drop anything without a link.
+- Paraphrase. Don't paste transcripts or email bodies, and leave out personal,
+  HR or unrelated content.
+
+### 5d. Use it in the deep dives
+
+In Step 6, internal history can support **Why now** (an open opportunity, a recent
+reply, a champion), and it changes the advice: in **Doors & teams** and **Contacts**,
+say who has already been contacted and start from people with a relationship. For a
+lost deal, the why-now should say what has changed since. Internal items cite their
+own `src.kind` source.
+
+## Step 6: Deep-dive the top 10
 
 Budget about 80 to 120 credits per account. State the total before starting.
 For each account `id` from Step 4, gather (run independent calls in parallel):
@@ -159,7 +243,7 @@ Write `{work}/deep/{slug}.json` per account following
 - Every item carries `src.url` copied from the tool response (`sumble_url`,
   `*_url`, `source_data_url`). If you have no URL for a claim, drop the claim.
 
-## Step 6: Events
+## Step 7: Events
 
 Call `SearchEvents` with `filter: {"account_list_ids": [list_id], "period":
 "upcoming"}`, `limit` 25. Keep events where a sponsor or speaker belongs to an
@@ -169,34 +253,42 @@ per account its name, role (sponsor tier, speaker count), people count and a `sr
 Add a one-line `play` per event grounded in the scoring tier (customer reference,
 tier A meeting, and so on).
 
-## Step 7: Inbound
+## Step 8: Inbound
 
 The page matches any email whose domain belongs to an account on the list, with no
 extra calls. To recognize specific people, write `{work}/inbound.json` with
 `{"people": {"email": {name, title, dept, seniority, started, pid, url}}}`. Don't
 reveal emails just for this (10 credits each); use ones the user gives you.
 
-**Follow-up: "enrich name@company.com".** Call `FindMatchAndEnrichPeople` with
+**Follow-up: "enrich name@company.com".** Run Step 5c for that person (their calls and email threads go in the person's
+`history`), then call `FindMatchAndEnrichPeople` with
 `people: [{"email": ...}]` (20 credits when it resolves) and attributes
 `job_title`, `job_function`, `job_level`, `current_employer`. Add the person to
 `inbound.json`. If their company isn't on the list, add it with
 `FindMatchAndEnrichOrganizations` and re-run Step 4. Then rebuild and republish.
 
-## Step 8: Build and publish
+## Step 9: Build and publish
 
 ```bash
-python3 {skill_dir}/scripts/brief.py build --brief {work}/brief.json --deep-dir {work}/deep --events {work}/events.json --inbound {work}/inbound.json --out {work}/sumble-brief.html
+python3 {skill_dir}/scripts/brief.py build --brief {work}/brief.json --deep-dir {work}/deep --events {work}/events.json --inbound {work}/inbound.json --crm {work}/crm.json --internal-dir {work}/internal --sources "{sources checked}" --out {work}/sumble-brief.html
 ```
 
-Leave out `--events` or `--inbound` if you skipped them. Fix every `warning:` line
+Leave out any file you skipped. `--crm` sets account owners and adds the tags "Open
+opportunity", "Closed lost before" and "Talked in last 90 days" (as 0% levers the user
+can turn up). Fix every `warning:` line
 the build prints (each one is a claim without a source) and rebuild.
+
+**Internal history makes the page confidential.** It carries a visible "Includes
+internal notes" label. Share it only inside the runner's company: never to a public
+link, and never to the account itself.
 
 Publish, in this order of preference:
 
 1. **Claude with the Artifact tool**: publish `{work}/sumble-brief.html` as an
-   artifact and give the link.
+   artifact (private by default) and give the link. Remind the user not to share it
+   outside their company.
 2. **Share inside Sumble**: `StartHtmlPageUpload`. Suggest slug `{company-slug}-brief`
-   and the runner's email domain as the audience, get the user's OK on both, then
+   and the runner's own email domain as the audience (never another company's), get the user's OK on both, then
    run the curl command it returns.
 3. **Otherwise**: give the absolute path to open in a browser.
 
@@ -205,8 +297,9 @@ dives were built, and credits used.
 
 ## Refresh
 
-"Refresh my brief": re-run Steps 4 and 8 with the same `{work}` folder. Deep dives
-and events are kept. Re-run Step 5 only for accounts that newly entered the top 10.
+"Refresh my brief": re-run Steps 4, 5 and 9 with the same `{work}` folder. Internal
+history is always pulled again, since it changes fastest. Deep dives and events are
+kept; re-run Step 6 only for accounts that newly entered the top 10.
 
 ## Page conventions
 

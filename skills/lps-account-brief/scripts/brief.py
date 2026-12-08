@@ -218,7 +218,10 @@ def cmd_plan(a):
 def resolve_key() -> str | None:
     if os.environ.get("SUMBLE_API_KEY"):
         return os.environ["SUMBLE_API_KEY"].strip()
-    for p in [KEY_FILE, Path(os.environ.get("TMPDIR", "/nonexistent")) / "sumble_api_key"]:
+    for p in [
+        KEY_FILE,
+        Path(os.environ.get("TMPDIR", "/nonexistent")) / "sumble_api_key",
+    ]:
         if p.exists() and p.read_text().strip():
             return p.read_text().strip()
     return None
@@ -349,7 +352,9 @@ def cmd_score(a):
     for path in a.enrich:
         rows.extend(load(path).get("organizations", []))
 
-    company = a.company or parts["company"] or a.email.split("@")[-1].split(".")[0].title()
+    company = (
+        a.company or parts["company"] or a.email.split("@")[-1].split(".")[0].title()
+    )
 
     accounts, sig = [], plan["signals"]
     for r in rows:
@@ -376,7 +381,9 @@ def cmd_score(a):
             "_sumble": at,
         }
         org_url = (
-            f"https://sumble.com/orgs/{acc['slug']}" if acc["slug"] else acc["sumbleUrl"]
+            f"https://sumble.com/orgs/{acc['slug']}"
+            if acc["slug"]
+            else acc["sumbleUrl"]
         )
         for i, s in enumerate(sig):
             e = ents[i] if i < len(ents) else {}
@@ -535,7 +542,10 @@ def cmd_score(a):
         )
     if parts["stack"]:
         groups.append(
-            {"label": "Complementary tech", "items": [t["name"] for t in parts["stack"]]}
+            {
+                "label": "Complementary tech",
+                "items": [t["name"] for t in parts["stack"]],
+            }
         )
     if parts["personas"]:
         groups.append({"label": "Buyer personas", "items": parts["personas"]})
@@ -621,7 +631,10 @@ def cmd_build(a):
             d = load(str(p))
             acc = by_id.get(d.get("id")) or by_slug.get(d.get("slug") or p.stem)
             if not acc:
-                print(f"warning: {p.name} matches no account in the brief", file=sys.stderr)
+                print(
+                    f"warning: {p.name} matches no account in the brief",
+                    file=sys.stderr,
+                )
                 continue
             deep = d.get("deep", d)
             fin = {**acc.get("fin", {}), **deep.get("fin", {})}
@@ -638,6 +651,7 @@ def cmd_build(a):
         )
         if extra.get("examples"):
             brief["inbound"]["examples"] = extra["examples"]
+    merge_internal(brief, a)
     problems = validate(brief)
     for msg in problems:
         print("warning:", msg, file=sys.stderr)
@@ -668,6 +682,123 @@ def cmd_build(a):
     )
 
 
+def find_account(brief: dict, rec: dict) -> dict | None:
+    """Match a CRM or internal record to a brief account by id, slug, domain or name."""
+    for acc in brief["accounts"]:
+        if rec.get("id") and rec.get("id") == acc.get("id"):
+            return acc
+        if rec.get("slug") and rec.get("slug") == acc.get("slug"):
+            return acc
+        if rec.get("domain") and host(rec["domain"]) == acc.get("domain"):
+            return acc
+    name = (rec.get("name") or "").strip().lower()
+    for acc in brief["accounts"]:
+        if name and name == (acc.get("name") or "").strip().lower():
+            return acc
+    return None
+
+
+def days_ago(date_s: str | None, today: dt.date) -> int | None:
+    if not date_s:
+        return None
+    try:
+        return (today - dt.date.fromisoformat(date_s[:10])).days
+    except ValueError:
+        return None
+
+
+def merge_internal(brief: dict, a: argparse.Namespace) -> None:
+    """Fold CRM rows (crm.json) and per-account internal history into the brief."""
+    today = dt.date.fromisoformat(brief.get("date") or dt.date.today().isoformat())
+    if a.sources:
+        brief["internalSources"] = [
+            x.strip() for x in a.sources.split(",") if x.strip()
+        ]
+    if a.crm:
+        for rec in load(a.crm):
+            acc = find_account(brief, rec)
+            if not acc:
+                print(
+                    f"warning: CRM row '{rec.get('name')}' matches no account",
+                    file=sys.stderr,
+                )
+                continue
+            if rec.get("owner"):
+                acc["owner"] = rec["owner"]
+            if rec.get("url"):
+                acc["crmUrl"] = rec["url"]
+            status = {
+                k: rec.get(k) for k in ("owner", "stage", "openPipeline", "lastTouch")
+            }
+            status["src"] = {
+                "kind": rec.get("kind", "salesforce"),
+                "url": rec.get("url"),
+                "detail": "CRM account record",
+            }
+            acc.setdefault("internal", {})["status"] = {
+                k: v for k, v in status.items() if v is not None
+            }
+            acc["_crm"] = rec
+    if a.internal_dir:
+        for p in sorted(Path(a.internal_dir).glob("*.json")):
+            d = load(str(p))
+            acc = find_account(brief, {**d, "slug": d.get("slug") or p.stem})
+            if not acc:
+                print(
+                    f"warning: {p.name} matches no account in the brief",
+                    file=sys.stderr,
+                )
+                continue
+            inner = d.get("internal", d)
+            merged = {**acc.get("internal", {}), **inner}
+            merged["status"] = {
+                **acc.get("internal", {}).get("status", {}),
+                **inner.get("status", {}),
+            }
+            acc["internal"] = merged
+    used: set[str] = set()
+    for acc in brief["accounts"]:
+        rec = acc.pop("_crm", {})
+        inn = acc.get("internal")
+        if not inn:
+            continue
+        st = inn.get("status", {})
+        src = st.get("src") or {"kind": "salesforce", "url": acc.get("crmUrl")}
+        opps = inn.get("opportunities", [])
+        open_opp = (
+            rec.get("openPipeline")
+            or st.get("openPipeline")
+            or any(
+                not o.get("closed")
+                and not re.search(r"closed", o.get("stage") or "", re.I)
+                for o in opps
+            )
+        )
+        lost = rec.get("closedLost") or any(
+            re.search(r"lost", o.get("stage") or "", re.I) for o in opps
+        )
+        # Only conversations WITH the account count; internal meetings about it don't.
+        dates = [x.get("date") for x in inn.get("emails", [])]
+        dates += [x.get("date") for x in inn.get("calls", []) if x.get("type") != "meeting"]
+        dates.append(st.get("lastTouch"))
+        recent = [d for d in (days_ago(x, today) for x in dates) if d is not None]
+        new_tags = []
+        if open_opp:
+            new_tags.append("Open opportunity")
+        if lost and not open_opp:
+            new_tags.append("Closed lost before")
+        if recent and min(recent) <= 90:
+            new_tags.append("Talked in last 90 days")
+        for t in new_tags:
+            if t not in acc["tags"]:
+                acc["tags"].append(t)
+                acc.setdefault("tagSrc", {})[t] = {**src, "detail": t}
+            used.add(t)
+    have = {x["tag"] for x in brief["scoring"]["attributes"]}
+    for t in sorted(used - have):
+        brief["scoring"]["attributes"].append({"tag": t, "amt": 0})
+
+
 def validate(brief: dict) -> list[str]:
     out = []
     if brief.get("example"):
@@ -685,15 +816,28 @@ def validate(brief: dict) -> list[str]:
                     )
         for i in d.get("initiatives", []):
             if not (i.get("src") or {}).get("url"):
-                out.append(f"{acc['name']}: initiative '{i.get('name')}' has no src.url")
+                out.append(
+                    f"{acc['name']}: initiative '{i.get('name')}' has no src.url"
+                )
 
         def walk(n):
             if n and not n.get("url"):
-                out.append(f"{acc['name']}: org chart person '{n.get('name')}' has no url")
+                out.append(
+                    f"{acc['name']}: org chart person '{n.get('name')}' has no url"
+                )
             for c in (n or {}).get("children", []):
                 walk(c)
 
         walk(d.get("org"))
+    for acc in brief["accounts"]:
+        inn = acc.get("internal") or {}
+        for sec in ("calls", "emails", "notes", "opportunities", "contacts"):
+            for it in inn.get(sec, []):
+                if not (it.get("src") or {}).get("url"):
+                    label = it.get("title") or it.get("name") or ""
+                    out.append(
+                        f"{acc['name']}: internal {sec} item has no src.url ({label[:50]})"
+                    )
     for ev in brief.get("events", []):
         if not ev.get("url"):
             out.append(f"event '{ev.get('name')}' has no url")
@@ -743,6 +887,11 @@ def main():
     s.add_argument("--deep-dir")
     s.add_argument("--events")
     s.add_argument("--inbound")
+    s.add_argument("--crm", help="CRM rows for list accounts (owner, stage, pipeline)")
+    s.add_argument(
+        "--internal-dir", help="folder of internal/{slug}.json history files"
+    )
+    s.add_argument("--sources", help="comma list of internal sources checked")
     s.add_argument("--out", required=True)
     s.set_defaults(fn=cmd_build)
 
